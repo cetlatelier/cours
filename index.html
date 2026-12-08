@@ -7,24 +7,65 @@
 <meta name="theme-color" content="#0f9b8e">
 <meta name="apple-mobile-web-app-title" content="L'atelier">
 <title>L'atelier — espace profs</title>
-<!-- Page d'accès à l'appli profs (cours.latelier-cet.com).
-     Elle affiche l'appli Apps Script en plein écran et fait suivre le lien d'invitation (?invitation=…).
-     Passer par cette page évite l'erreur Google « Impossible d'ouvrir le fichier » (/u/1/) des navigateurs
-     connectés à plusieurs comptes Google. -->
+<!-- Page d'accès à l'appli profs (cours.latelier-cet.com), hébergée sur GitHub Pages.
+     - Affiche l'appli Apps Script en plein écran et fait suivre le lien d'invitation (?invitation=…).
+     - Cadre « credentialless » : il s'ouvre sans les cookies Google du navigateur, ce qui évite l'erreur
+       « Impossible d'ouvrir le fichier » (/u/1/) quand on est connecté à plusieurs comptes Google (Chrome).
+     - Comme la mémoire d'un tel cadre est effacée à chaque fermeture, c'est cette page qui garde
+       la connexion et les dernières données de l'appli (localStorage de cours.latelier-cet.com). -->
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f8f8; }
   iframe { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
 </style>
 </head>
 <body>
-<iframe id="appli" title="L'atelier — espace profs" allow="clipboard-write"></iframe>
 <script>
 (function () {
   var APPLI = 'https://script.google.com/macros/s/AKfycbwDjsqpla8UkyieoG28JP4ryNW5GQ7tKn4yX1U0kMjKNX1sEDLWYJhWN7sr8kc68_pR/exec';
+  var PREFIXE = 'atelier_';
+
   var m = location.search.match(/[?&]invitation=([a-f0-9]+)/i);
-  document.getElementById('appli').src = APPLI + (m ? '?invitation=' + m[1] : '');
+  var cadre = document.createElement('iframe');
+  cadre.title = "L'atelier — espace profs";
+  cadre.setAttribute('allow', 'clipboard-write');
+  cadre.setAttribute('credentialless', '');      // à poser AVANT l'adresse, sinon il n'a pas d'effet
+  cadre.credentialless = true;
+  cadre.src = APPLI + (m ? '?invitation=' + m[1] : '');
+  document.body.appendChild(cadre);
   // Le lien d'invitation ne sert qu'une fois : on le retire de la barre d'adresse
   if (m && window.history && history.replaceState) history.replaceState(null, '', location.pathname);
+
+  // Le message vient-il bien de l'appli affichée dans le cadre (et pas d'ailleurs) ?
+  function depuisLeCadre(e) {
+    if (!/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin)) return false;
+    var w = e.source;
+    for (var i = 0; w && i < 6; i++) {
+      if (w === cadre.contentWindow) return true;
+      if (w === w.parent) break;
+      w = w.parent;
+    }
+    return false;
+  }
+
+  window.addEventListener('message', function (e) {
+    if (!e.data || !e.data.atelier || !depuisLeCadre(e)) return;
+    try {
+      if (e.data.atelier === 'lire') {
+        var donnees = {};
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k.indexOf(PREFIXE) === 0) donnees[k.slice(PREFIXE.length)] = localStorage.getItem(k);
+        }
+        e.source.postMessage({ atelier: 'stock', donnees: donnees }, e.origin);
+      } else if (e.data.atelier === 'ecrire' && typeof e.data.k === 'string') {
+        if (e.data.v === null) localStorage.removeItem(PREFIXE + e.data.k);
+        else localStorage.setItem(PREFIXE + e.data.k, String(e.data.v));
+      }
+    } catch (err) {
+      // mémoire pleine ou indisponible : l'appli fonctionne quand même, il faudra se reconnecter
+      if (e.data.atelier === 'lire') e.source.postMessage({ atelier: 'stock', donnees: {} }, e.origin);
+    }
+  });
 })();
 </script>
 </body>
